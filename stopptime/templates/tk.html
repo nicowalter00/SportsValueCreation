@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Timekeeper</title>
+  <style>
+    :root{
+      --bg: #0b1020;
+      --panel: rgba(255,255,255,.06);
+      --panel2: rgba(255,255,255,.10);
+      --stroke: rgba(255,255,255,.12);
+      --text: rgba(255,255,255,.92);
+      --muted: rgba(255,255,255,.68);
+      --good: #20c997;
+      --warn: #ffb020;
+      --bad:  #ff4d4f;
+      --accent:#6ea8fe;
+      --shadow: 0 20px 60px rgba(0,0,0,.45);
+      --r: 18px;
+    }
+    *{ box-sizing:border-box; }
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      background: radial-gradient(1200px 700px at 10% 0%, rgba(110,168,254,.18), transparent 55%),
+                  radial-gradient(1000px 700px at 90% 10%, rgba(32,201,151,.14), transparent 60%),
+                  radial-gradient(900px 600px at 40% 110%, rgba(255,176,32,.12), transparent 55%),
+                  var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    .app{
+      max-width: 1180px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 420px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    .header{
+      grid-column: 1 / -1;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      border: 1px solid var(--stroke);
+      background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.04));
+      border-radius: var(--r);
+      box-shadow: var(--shadow);
+      position: sticky;
+      top: 12px;
+      z-index: 10;
+      backdrop-filter: blur(10px);
+    }
+    .title{
+      display:flex;
+      flex-direction:column;
+      gap:4px;
+      line-height:1.1;
+    }
+    .title h1{
+      margin:0;
+      font-size: 18px;
+      letter-spacing:.2px;
+    }
+    .title .sub{
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .pills{ display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+    .pill{
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.06);
+      padding: 8px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: var(--muted);
+      display:flex;
+      gap:8px;
+      align-items:center;
+      user-select:none;
+    }
+    .dot{ width:10px; height:10px; border-radius:50%; background: var(--muted); box-shadow: 0 0 0 3px rgba(255,255,255,.05) inset; }
+    .dot.good{ background: var(--good); }
+    .dot.bad{ background: var(--bad); }
+    .dot.warn{ background: var(--warn); }
+
+    .card{
+      border: 1px solid var(--stroke);
+      background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.04));
+      border-radius: var(--r);
+      box-shadow: var(--shadow);
+      padding: 16px;
+      backdrop-filter: blur(10px);
+    }
+
+    .clockWrap{ display:flex; flex-direction:column; gap: 12px; }
+    .clock{
+      font-size: 92px;
+      font-weight: 900;
+      letter-spacing: 1px;
+      line-height: 1;
+      text-shadow: 0 12px 35px rgba(0,0,0,.55);
+    }
+    .metaRow{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    .statusPill{
+      display:inline-flex;
+      align-items:center;
+      gap:8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.06);
+      color: var(--text);
+      user-select:none;
+    }
+    .kbd{
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.05);
+      padding: 2px 6px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .progress{
+      height: 12px;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.06);
+      overflow:hidden;
+      position: relative;
+    }
+    .bar{
+      height: 100%;
+      width: 50%;
+      background: linear-gradient(90deg, rgba(110,168,254,.95), rgba(32,201,151,.95));
+      border-radius: 999px;
+      transition: width .15s linear;
+    }
+    .bar.lastMinute{
+      background: linear-gradient(90deg, rgba(255,176,32,.95), rgba(255,77,79,.95));
+      filter: saturate(1.1);
+    }
+    .hint{
+      color: var(--muted);
+      font-size: 13px;
+      line-height:1.35;
+    }
+
+    .btnRow{ display:flex; gap:10px; flex-wrap:wrap; margin-top: 8px; }
+    .btn{
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.06);
+      color: var(--text);
+      padding: 12px 14px;
+      border-radius: 14px;
+      font-size: 14px;
+      font-weight: 800;
+      cursor:pointer;
+      transition: transform .05s ease, background .2s ease;
+      user-select:none;
+      display:inline-flex;
+      gap:10px;
+      align-items:center;
+    }
+    .btn:active{ transform: translateY(1px); }
+    .btn:hover{ background: rgba(255,255,255,.10); }
+    .btn:disabled{ opacity:.45; cursor:not-allowed; }
+    .btn.primary{
+      border-color: rgba(110,168,254,.35);
+      background: rgba(110,168,254,.18);
+    }
+    .btn.danger{
+      border-color: rgba(255,77,79,.35);
+      background: rgba(255,77,79,.14);
+    }
+    .btn.ghost{
+      background: transparent;
+    }
+    .toggle{
+      display:flex; align-items:center; gap:10px;
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 13px;
+      user-select:none;
+    }
+    .switch{
+      width: 48px; height: 28px;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.06);
+      position:relative;
+      cursor:pointer;
+    }
+    .knob{
+      position:absolute;
+      top: 3px; left: 3px;
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      background: rgba(255,255,255,.85);
+      transition: left .18s ease;
+    }
+    .switch.on{ background: rgba(32,201,151,.18); border-color: rgba(32,201,151,.35); }
+    .switch.on .knob{ left: 23px; background: rgba(255,255,255,.92); }
+
+    .grid2{
+      display:grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 12px;
+    }
+
+    .qrBox{
+      display:flex;
+      gap: 12px;
+      align-items:center;
+    }
+    .qr{
+      width: 120px;
+      height: 120px;
+      border-radius: 14px;
+      background: rgba(255,255,255,.06);
+      border: 1px solid var(--stroke);
+      display:flex; align-items:center; justify-content:center;
+      overflow:hidden;
+    }
+    .qrMeta{ display:flex; flex-direction:column; gap: 6px; }
+    .mono{
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 12px;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    a{ color: var(--accent); text-decoration:none; }
+    a:hover{ text-decoration:underline; }
+
+    .logHeader{
+      display:flex; align-items:center; justify-content:space-between; gap: 10px;
+      margin-bottom: 10px;
+    }
+    .logHeader h2{ margin:0; font-size: 16px; }
+    table{
+      width:100%;
+      border-collapse: collapse;
+      overflow:hidden;
+      border-radius: 14px;
+      border: 1px solid var(--stroke);
+      background: rgba(0,0,0,.15);
+    }
+    thead th{
+      text-align:left;
+      font-size: 12px;
+      color: var(--muted);
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--stroke);
+      position: sticky;
+      top: 0;
+      background: rgba(10,16,32,.8);
+      backdrop-filter: blur(10px);
+      z-index: 1;
+    }
+    tbody td{
+      padding: 10px 12px;
+      border-bottom: 1px solid rgba(255,255,255,.06);
+      font-size: 14px;
+    }
+    tbody tr:hover td{ background: rgba(255,255,255,.03); }
+    .badge{
+      display:inline-flex;
+      align-items:center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.06);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .badge.abseits{ border-color: rgba(110,168,254,.35); background: rgba(110,168,254,.12); }
+    .badge.foul{ border-color: rgba(255,176,32,.35); background: rgba(255,176,32,.12); }
+    .badge.tor{ border-color: rgba(32,201,151,.35); background: rgba(32,201,151,.12); }
+    .right{ text-align:right; }
+
+    /* Modal */
+    .modalOverlay{
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.55);
+      display:none;
+      align-items:center;
+      justify-content:center;
+      z-index: 100;
+      padding: 16px;
+    }
+    .modal{
+      max-width: 520px;
+      width:100%;
+      border: 1px solid var(--stroke);
+      background: rgba(18,24,44,.92);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      padding: 16px;
+      backdrop-filter: blur(12px);
+    }
+    .modal h3{ margin:0 0 6px 0; }
+    .modal p{ margin:0 0 12px 0; color: var(--muted); }
+    .modalActions{ display:flex; gap: 10px; justify-content:flex-end; flex-wrap:wrap; }
+
+    @media (max-width: 980px){
+      .app{ grid-template-columns: 1fr; }
+      .header{ position: relative; top: 0; }
+      .clock{ font-size: 76px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div class="title">
+        <h1>Timekeeper Console</h1>
+        <div class="sub">Space = Start/Resume • R = Reset • F = Fullscreen</div>
+      </div>
+      <div class="pills">
+        <div class="pill" id="pillConn"><span class="dot warn" id="dotConn"></span><span id="txtConn">Verbinden…</span></div>
+        <div class="pill"><span class="dot" id="dotRun"></span><span id="txtRun">—</span></div>
+        <div class="pill"><span class="dot" id="dotSound"></span><span id="txtSound">Sound: AUS</span></div>
+      </div>
+    </div>
+
+    <!-- LEFT -->
+    <div class="card">
+      <div class="clockWrap">
+        <div class="clock" id="clock">20:00</div>
+
+        <div class="metaRow">
+          <div class="statusPill" id="statusPill">STATUS: —</div>
+          <div class="pill">Period: <span id="txtPeriod">20:00</span></div>
+          <div class="pill">Stops: <span id="txtStops">0</span></div>
+        </div>
+
+        <div class="progress" aria-label="Restzeit">
+          <div class="bar" id="bar"></div>
+        </div>
+        <div class="hint" id="hint">Referee kann nur STOP. Start/Resume nur hier.</div>
+
+        <div class="btnRow">
+          <button class="btn primary" id="btnStart">⏵ START / RESUME <span class="kbd">Space</span></button>
+          <button class="btn danger" id="btnReset">⟲ RESET <span class="kbd">R</span></button>
+          <button class="btn ghost" id="btnFull">⛶ FULLSCREEN <span class="kbd">F</span></button>
+          <button class="btn" id="btnCsv">⬇ LOG als CSV</button>
+        </div>
+
+        <div class="toggle">
+          <div class="switch" id="swSound" role="switch" aria-checked="false"><div class="knob"></div></div>
+          <div>Sound Feedback (Start/Stop + Buzzer bei 00:00)</div>
+        </div>
+
+        <div class="grid2">
+          <div class="card" style="padding:14px;">
+            <div style="color:var(--muted);font-size:12px;font-weight:800;margin-bottom:6px;">LAST EVENT</div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <div class="badge" id="lastBadge">—</div>
+              <div class="mono" id="lastInfo">Noch keine Stops</div>
+            </div>
+          </div>
+
+          <div class="card" style="padding:14px;">
+            <div style="color:var(--muted);font-size:12px;font-weight:800;margin-bottom:6px;">REFEREE QR</div>
+            <div class="qrBox">
+              <div class="qr" id="qr"></div>
+              <div class="qrMeta">
+                <div style="font-weight:900;">Scan & Open</div>
+                <div class="mono" id="refLink">…</div>
+                <div class="hint">Der Link wird automatisch aus <span class="kbd">GET /</span> geladen.</div>
+                <button class="btn" id="btnQrPop" disabled style="padding:10px 12px; font-size:13px;">🔳 QR Vollbild</button>
+
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:14px;">
+          <div style="color:var(--muted);font-size:12px;font-weight:800;margin-bottom:6px;">PERIOD SETUP</div>
+          <div class="btnRow" style="margin-top:0;">
+            <button class="btn" data-min="15">15:00</button>
+            <button class="btn" data-min="20">20:00</button>
+            <button class="btn" data-min="25">25:00</button>
+          </div>
+          <div class="hint" style="margin-top:8px;">Setzt Period & leert Log (Server-Reset). Nutze die Presets für Geschwindigkeit.</div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- RIGHT -->
+    <div class="card">
+      <div class="logHeader">
+        <h2>Stop-Log</h2>
+        <div class="pill">Live • automatisch aktualisiert</div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:70px;">#</th>
+            <th style="width:180px;">Remaining bei Stop</th>
+            <th>Grund</th>
+            <th class="right" style="width:120px;">Auslöser</th>
+          </tr>
+        </thead>
+        <tbody id="log"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Reset Modal -->
+  <div class="modalOverlay" id="modalOverlay">
+    <div class="modal">
+      <h3>Reset wirklich ausführen?</h3>
+      <p>Das setzt die Period auf volle Zeit zurück und löscht den Stop-Log.</p>
+      <div class="modalActions">
+        <button class="btn" id="btnCancel">Abbrechen</button>
+        <button class="btn danger" id="btnConfirm">Ja, Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script>
+    const socket = io();
+
+    let baseRemaining = 20 * 60 * 1000;
+    let durationMs = 20 * 60 * 1000;
+    let running = false;
+    let localT0 = performance.now();
+    let soundOn = false;
+    let lastRemainingSeen = null;
+    let buzzerPlayed = false;
+    let refUrlAbs = null;
+    let qrDataUrl = null;
+
+
+
+    // --- Sound (WebAudio) ---
+    function beep(freq=880, ms=80){
+      if(!soundOn) return;
+      try{
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = "sine";
+        o.frequency.value = freq;
+        g.gain.value = 0.06;
+        o.connect(g); g.connect(ctx.destination);
+        o.start();
+        setTimeout(()=>{ o.stop(); ctx.close(); }, ms);
+      }catch(_){}
+    }
+    function buzzer(){
+      if(!soundOn) return;
+      beep(440, 120); setTimeout(()=>beep(440,120), 160); setTimeout(()=>beep(220, 260), 340);
+    }
+
+    function fmt(ms) {
+      ms = Math.max(0, ms|0);
+      const totalSec = Math.floor(ms / 1000);
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      return String(m).padStart(2,'0') + ":" + String(s).padStart(2,'0');
+    }
+
+    function badgeForReason(reason){
+      const r = (reason||"").toLowerCase();
+      if(r === "abseits") return { cls:"abseits", label:"Abseits" };
+      if(r === "foul") return { cls:"foul", label:"Foul" };
+      if(r === "tor") return { cls:"tor", label:"Tor" };
+      return { cls:"", label: reason || "—" };
+    }
+
+    function renderClock() {
+      let shown = baseRemaining;
+      if (running) {
+        const dt = performance.now() - localT0;
+        shown = baseRemaining - dt;
+      }
+      // clamp
+      shown = Math.max(0, shown);
+      document.getElementById("clock").textContent = fmt(shown);
+
+      // progress
+      const ratio = durationMs > 0 ? (shown / durationMs) : 0;
+      const w = Math.max(0, Math.min(1, ratio)) * 100;
+      const bar = document.getElementById("bar");
+      bar.style.width = w.toFixed(2) + "%";
+      const lastMinute = shown <= 60_000;
+      bar.classList.toggle("lastMinute", lastMinute);
+
+      requestAnimationFrame(renderClock);
+    }
+    requestAnimationFrame(renderClock);
+
+    function renderLog(stops) {
+      const tbody = document.getElementById("log");
+      tbody.innerHTML = "";
+      const list = (stops||[]).slice().reverse();
+      for (const s of list) {
+        const b = badgeForReason(s.reason);
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td>${s.id}</td>
+          <td>${fmt(s.remaining_ms_at_stop)}</td>
+          <td><span class="badge ${b.cls}">${b.label || "—"}</span></td>
+          <td class="right">${s.by || "—"}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      // Last event panel
+      const last = (stops||[])[(stops||[]).length - 1];
+      const lastBadge = document.getElementById("lastBadge");
+      const lastInfo = document.getElementById("lastInfo");
+      if(last){
+        const bb = badgeForReason(last.reason);
+        lastBadge.className = "badge " + (bb.cls || "");
+        lastBadge.textContent = bb.label || "—";
+        lastInfo.textContent = `Stop #${last.id} bei ${fmt(last.remaining_ms_at_stop)}`;
+      } else {
+        lastBadge.className = "badge";
+        lastBadge.textContent = "—";
+        lastInfo.textContent = "Noch keine Stops";
+      }
+    }
+
+    // --- Connection indicator ---
+    function setConn(ok){
+      const dot = document.getElementById("dotConn");
+      const txt = document.getElementById("txtConn");
+      if(ok){
+        dot.className = "dot good";
+        txt.textContent = "Online";
+      } else {
+        dot.className = "dot bad";
+        txt.textContent = "Offline";
+      }
+    }
+    socket.on("connect", ()=>setConn(true));
+    socket.on("disconnect", ()=>setConn(false));
+
+    socket.on("state_update", (st) => {
+      const prevRunning = running;
+      const prevRem = lastRemainingSeen;
+
+      running = !!st.running;
+      baseRemaining = st.remaining_ms;
+      durationMs = st.duration_ms || durationMs;
+      localT0 = performance.now();
+      lastRemainingSeen = st.remaining_ms;
+
+      // Pills
+      document.getElementById("txtRun").textContent = running ? "RUNNING" : "STOPPED";
+      document.getElementById("dotRun").className = "dot " + (running ? "good" : "warn");
+
+      const statusPill = document.getElementById("statusPill");
+      statusPill.textContent = "STATUS: " + (running ? "RUNNING" : "STOPPED");
+
+      document.getElementById("txtPeriod").textContent = fmt(durationMs);
+      document.getElementById("txtStops").textContent = (st.stops||[]).length;
+
+      // Button state
+      document.getElementById("btnStart").disabled = running || (st.remaining_ms <= 0);
+
+      renderLog(st.stops || []);
+
+      // Sound cues
+      if(prevRunning !== null && prevRunning !== running){
+        if(running) beep(880, 70);
+        else beep(220, 90);
+      }
+
+      // Buzzer at 00:00 (only once)
+      if(prevRem !== null && prevRem > 0 && st.remaining_ms <= 0 && !buzzerPlayed){
+        buzzerPlayed = true;
+        buzzer();
+      }
+      if(st.remaining_ms > 0) buzzerPlayed = false; // reset if period changed/reset
+    });
+
+    // --- Actions ---
+    document.getElementById("btnStart").addEventListener("click", () => socket.emit("tk_start"));
+
+    // Reset with modal
+    const modal = document.getElementById("modalOverlay");
+    document.getElementById("btnReset").addEventListener("click", ()=> modal.style.display="flex");
+    document.getElementById("btnCancel").addEventListener("click", ()=> modal.style.display="none");
+    document.getElementById("btnConfirm").addEventListener("click", ()=>{
+      modal.style.display="none";
+      socket.emit("tk_reset");
+    });
+    modal.addEventListener("click", (e)=>{ if(e.target === modal) modal.style.display="none"; });
+
+    // Presets
+    for(const b of document.querySelectorAll("[data-min]")){
+      b.addEventListener("click", ()=>{
+        const mins = parseInt(b.getAttribute("data-min"), 10);
+        socket.emit("tk_set_duration", { seconds: Math.max(1, mins*60) });
+      });
+    }
+
+    // Fullscreen
+    function toggleFull(){
+      if(!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    }
+    document.getElementById("btnFull").addEventListener("click", toggleFull);
+
+    // Keyboard shortcuts
+    window.addEventListener("keydown", (e)=>{
+      if(e.target && ["INPUT","TEXTAREA"].includes(e.target.tagName)) return;
+      if(e.code === "Space"){ e.preventDefault(); socket.emit("tk_start"); }
+      if(e.key.toLowerCase() === "r"){ modal.style.display="flex"; }
+      if(e.key.toLowerCase() === "f"){ toggleFull(); }
+    });
+
+    // CSV export
+    document.getElementById("btnCsv").addEventListener("click", ()=>{
+      const rows = [["id","remaining_at_stop","reason","by","server_ts"]];
+      const trs = document.querySelectorAll("#log tr");
+      // we don't have server_ts in table; use snapshot from last known? easier: reconstruct from DOM
+      for(const tr of trs){
+        const tds = tr.querySelectorAll("td");
+        rows.push([tds[0].textContent, tds[1].textContent, tds[2].innerText.trim(), tds[3].textContent, ""]);
+      }
+      const csv = rows.map(r => r.map(x => `"${String(x).replaceAll('"','""')}"`).join(",")).join("\n");
+      const blob = new Blob([csv], {type:"text/csv;charset=utf-8"});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "stop_log.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // Sound switch
+    const sw = document.getElementById("swSound");
+    function setSound(v){
+      soundOn = !!v;
+      sw.classList.toggle("on", soundOn);
+      sw.setAttribute("aria-checked", soundOn ? "true" : "false");
+      document.getElementById("txtSound").textContent = "Sound: " + (soundOn ? "AN" : "AUS");
+      document.getElementById("dotSound").className = "dot " + (soundOn ? "good" : "");
+      if(soundOn) beep(880, 60);
+    }
+    sw.addEventListener("click", ()=> setSound(!soundOn));
+    setSound(false);
+
+    // QR code (Ref link) via GET /
+    async function initQR(){
+      try{
+        const r = await fetch("/");
+        const data = await r.json();
+        const origin = window.location.origin;
+        const link = data.ref_url_lan || (window.location.origin + (data.ref_url || "/ref/ref123"));
+        refUrlAbs = link;
+
+
+        document.getElementById("refLink").innerHTML = `<a href="${link}" target="_blank" rel="noreferrer">${link}</a>`;
+        document.getElementById("qr").innerHTML = "";
+        new QRCode(document.getElementById("qr"), { text: link, width: 120, height: 120 });
+        // QR als Bild-DataURL speichern (Popup funktioniert dann auch offline)
+setTimeout(() => {
+  const qrEl = document.getElementById("qr");
+  const img = qrEl.querySelector("img");
+  const canvas = qrEl.querySelector("canvas");
+  qrDataUrl = img?.src || (canvas ? canvas.toDataURL("image/png") : null);
+
+  const btn = document.getElementById("btnQrPop");
+  btn.disabled = !refUrlAbs; // aktivieren sobald Link da ist
+}, 0);
+
+      }catch(e){
+        document.getElementById("refLink").textContent = "QR konnte nicht geladen werden (fetch / fehlgeschlagen)";
+      }
+    }
+    initQR();
+
+document.getElementById("btnQrPop").addEventListener("click", () => {
+  // Popup sofort im Click öffnen (wichtig gegen Popup-Blocker)
+  const w = window.open("about:blank", "ref_qr", "width=520,height=720");
+  if (!w) {
+    alert("Popup wurde blockiert. Bitte Popups für diese Seite erlauben.");
+    return;
+  }
+  openQrPopup(refUrlAbs, w);
+});
+
+
+    function escapeHtml(s){
+  return String(s)
+    .replaceAll("&","&amp;")
+    .replaceAll("<","&lt;")
+    .replaceAll(">","&gt;")
+    .replaceAll('"',"&quot;")
+    .replaceAll("'","&#39;");
+}
+
+function openQrPopup(link, w){
+  if(!link){
+    alert("Ref-Link ist noch nicht geladen. Bitte kurz warten und erneut klicken.");
+    return;
+  }
+  if(!w || w.closed){
+  alert("Popup konnte nicht geöffnet werden. Bitte Popups erlauben.");
+  return;
+}
+
+
+  
+  try { w.opener = null; } catch(_) {}
+
+  const safeLink = escapeHtml(link);
+  const qrImg = qrDataUrl
+    ? `<img src="${qrDataUrl}" alt="QR Code" style="width:min(420px, 86vw); height:auto; border-radius:16px; border:1px solid rgba(255,255,255,.14);" />`
+    : `<div style="margin:14px 0; color:rgba(255,255,255,.7);">QR nicht verfügbar – nutze den Link unten</div>`;
+
+  const html = `<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Referee QR</title>
+  <style>
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      background:#0b1020;
+      color: rgba(255,255,255,.92);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      min-height:100vh;
+      padding:20px;
+    }
+    .card{
+      width:min(560px, 96vw);
+      border:1px solid rgba(255,255,255,.14);
+      border-radius:18px;
+      background: rgba(255,255,255,.06);
+      padding:18px;
+      text-align:center;
+    }
+    h1{ margin:0 0 10px 0; font-size:18px; letter-spacing:.2px; }
+    .link{
+      margin-top: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size:12px;
+      color: rgba(255,255,255,.70);
+      word-break: break-all;
+    }
+    .btn{
+      margin-top:12px;
+      border:1px solid rgba(255,255,255,.16);
+      background: rgba(255,255,255,.08);
+      color: rgba(255,255,255,.92);
+      padding:10px 12px;
+      border-radius:12px;
+      font-weight:800;
+      cursor:pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Referee Link – QR Code</h1>
+    ${qrImg}
+    <div class="link">${safeLink}</div>
+    <button class="btn" onclick="window.close()">Fenster schließen</button>
+  </div>
+</body>
+</html>`;
+
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
+
+  </script>
+</body>
+</html>

@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Referee</title>
+  <style>
+    :root{
+      --bg:#070b16;
+      --panel: rgba(255,255,255,.06);
+      --stroke: rgba(255,255,255,.12);
+      --text: rgba(255,255,255,.92);
+      --muted: rgba(255,255,255,.68);
+      --good:#20c997;
+      --warn:#ffb020;
+      --bad:#ff4d4f;
+      --stop1:#ff4d4f;
+      --stop2:#ffb020;
+      --r: 18px;
+    }
+    *{ box-sizing:border-box; }
+    body{
+      margin:0;
+      min-height:100vh;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial;
+      background:
+        radial-gradient(900px 700px at 50% -10%, rgba(255,77,79,.20), transparent 60%),
+        radial-gradient(900px 700px at 20% 110%, rgba(255,176,32,.12), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      padding: 14px;
+      display:flex;
+      flex-direction:column;
+      gap: 12px;
+    }
+
+    .top{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      padding: 12px 14px;
+      border: 1px solid var(--stroke);
+      border-radius: var(--r);
+      background: rgba(255,255,255,.05);
+      backdrop-filter: blur(10px);
+    }
+    .top h2{
+      margin:0;
+      font-size: 14px;
+      letter-spacing:.2px;
+      color: var(--muted);
+      font-weight: 900;
+      text-transform: uppercase;
+    }
+    .pill{
+      display:flex;
+      align-items:center;
+      gap:8px;
+      padding: 8px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.06);
+      font-size: 12px;
+      color: var(--muted);
+      user-select:none;
+    }
+    .dot{ width:10px; height:10px; border-radius:50%; background: var(--warn); }
+    .dot.good{ background: var(--good); }
+    .dot.bad{ background: var(--bad); }
+
+    .clockCard{
+      border: 1px solid var(--stroke);
+      border-radius: var(--r);
+      background: rgba(255,255,255,.05);
+      padding: 14px;
+      text-align:center;
+      backdrop-filter: blur(10px);
+    }
+    .clock{
+      font-size: 52px;
+      font-weight: 1000;
+      letter-spacing: 1px;
+      line-height: 1;
+    }
+    .status{
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 900;
+      letter-spacing: .4px;
+    }
+
+    .stopBtn{
+      width: 100%;
+      height: 52vh;
+      border-radius: 24px;
+      border: 1px solid rgba(255,255,255,.16);
+      background: radial-gradient(800px 400px at 50% 20%, rgba(255,255,255,.18), transparent 55%),
+                  linear-gradient(180deg, rgba(255,77,79,.92), rgba(255,176,32,.68));
+      color: rgba(255,255,255,.95);
+      font-size: 56px;
+      font-weight: 1000;
+      letter-spacing: 1px;
+      cursor:pointer;
+      box-shadow: 0 18px 55px rgba(0,0,0,.55);
+      transition: transform .06s ease, filter .2s ease;
+      user-select:none;
+    }
+    .stopBtn:active{ transform: translateY(2px) scale(.995); }
+    .stopBtn:disabled{
+      cursor:not-allowed;
+      filter: grayscale(.35) brightness(.75);
+      opacity: .65;
+    }
+
+    .note{
+      text-align:center;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.35;
+    }
+
+    /* Bottom Sheet Reasons */
+    .sheetOverlay{
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.55);
+      display:none;
+      align-items:flex-end;
+      justify-content:center;
+      z-index: 100;
+      padding: 12px;
+    }
+    .sheet{
+      width:100%;
+      max-width: 720px;
+      border-radius: 22px;
+      border: 1px solid var(--stroke);
+      background: rgba(15,20,36,.92);
+      backdrop-filter: blur(12px);
+      padding: 12px;
+    }
+    .sheetHeader{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      padding: 6px 8px 10px 8px;
+    }
+    .sheetHeader .t{
+      font-weight: 1000;
+      letter-spacing:.3px;
+    }
+    .sheetHeader .x{
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.06);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-weight: 900;
+      cursor:pointer;
+    }
+    .reasons{
+      display:grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      padding: 6px;
+    }
+    .reasonBtn{
+      width: 100%;
+      padding: 18px 14px;
+      border-radius: 18px;
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.06);
+      color: var(--text);
+      font-size: 22px;
+      font-weight: 1000;
+      cursor:pointer;
+      transition: transform .06s ease, background .2s ease;
+    }
+    .reasonBtn:active{ transform: translateY(1px); }
+    .reasonBtn:hover{ background: rgba(255,255,255,.10); }
+    .reasonBtn.abseits{ border-color: rgba(110,168,254,.35); }
+    .reasonBtn.foul{ border-color: rgba(255,176,32,.35); }
+    .reasonBtn.tor{ border-color: rgba(32,201,151,.35); }
+
+    .toast{
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 16px;
+      background: rgba(0,0,0,.55);
+      border: 1px solid rgba(255,255,255,.12);
+      color: rgba(255,255,255,.9);
+      padding: 10px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      display:none;
+      z-index: 200;
+      backdrop-filter: blur(10px);
+    }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <h2>REFEREE</h2>
+    <div class="pill"><span class="dot" id="dotConn"></span><span id="txtConn">Verbinden…</span></div>
+  </div>
+
+  <div class="clockCard">
+    <div class="clock" id="clock">20:00</div>
+    <div class="status" id="status">—</div>
+  </div>
+
+  <button id="btnStop" class="stopBtn">STOP</button>
+  <div class="note" id="note">Tippe STOP, dann Grund auswählen. (Start/Resume nur am Laptop)</div>
+
+  <!-- Reasons Bottom Sheet -->
+  <div class="sheetOverlay" id="sheetOverlay">
+    <div class="sheet">
+      <div class="sheetHeader">
+        <div class="t">Grund wählen</div>
+        <button class="x" id="btnClose">Schließen</button>
+      </div>
+      <div class="reasons">
+        <button class="reasonBtn abseits" data-r="Abseits">Abseits</button>
+        <button class="reasonBtn foul" data-r="Foul">Foul</button>
+        <button class="reasonBtn tor" data-r="Tor">Tor</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script>
+    const socket = io();
+
+    let baseRemaining = 20 * 60 * 1000;
+    let running = false;
+    let localT0 = performance.now();
+    let pendingStopId = null;
+    let stopPending = false;
+
+    const overlay = document.getElementById("sheetOverlay");
+    const toastEl = document.getElementById("toast");
+
+    function toast(msg){
+      toastEl.textContent = msg;
+      toastEl.style.display = "block";
+      clearTimeout(toastEl._t);
+      toastEl._t = setTimeout(()=> toastEl.style.display="none", 1400);
+    }
+
+    function fmt(ms) {
+      ms = Math.max(0, ms|0);
+      const totalSec = Math.floor(ms / 1000);
+      const m = Math.floor(totalSec / 60);
+      const s = totalSec % 60;
+      return String(m).padStart(2,'0') + ":" + String(s).padStart(2,'0');
+    }
+
+    function renderClock() {
+      let shown = baseRemaining;
+      if (running) {
+        const dt = performance.now() - localT0;
+        shown = baseRemaining - dt;
+      }
+      shown = Math.max(0, shown);
+      document.getElementById("clock").textContent = fmt(shown);
+      requestAnimationFrame(renderClock);
+    }
+    requestAnimationFrame(renderClock);
+
+    function setConn(ok){
+      const dot = document.getElementById("dotConn");
+      const txt = document.getElementById("txtConn");
+      if(ok){ dot.className = "dot good"; txt.textContent = "Online"; }
+      else { dot.className = "dot bad"; txt.textContent = "Offline"; }
+    }
+    socket.on("connect", ()=>setConn(true));
+    socket.on("disconnect", ()=>setConn(false));
+
+    function showSheet(v){ overlay.style.display = v ? "flex" : "none"; }
+    document.getElementById("btnClose").addEventListener("click", ()=> showSheet(false));
+    overlay.addEventListener("click", (e)=>{ if(e.target === overlay) showSheet(false); });
+
+    socket.on("state_update", (st) => {
+      running = !!st.running;
+      baseRemaining = st.remaining_ms;
+      localT0 = performance.now();
+
+      const status = document.getElementById("status");
+      status.textContent = running ? "RUNNING" : "STOPPED";
+
+      // STOP nur erlaubt wenn running & Zeit > 0 & nicht gerade request pending
+      document.getElementById("btnStop").disabled = (!running) || (st.remaining_ms <= 0) || stopPending;
+
+      // Wenn wieder RUNNING, sheet schließen
+      if (running) {
+        pendingStopId = null;
+        stopPending = false;
+        showSheet(false);
+      }
+
+      // Wenn STOPPED und kein pendingStopId => Hinweis
+      const note = document.getElementById("note");
+      if(!running && st.remaining_ms > 0){
+        note.textContent = pendingStopId ? "Bitte Grund wählen." : "Zeit ist gestoppt. Warten bis Timekeeper wieder startet.";
+      } else {
+        note.textContent = "Tippe STOP, dann Grund auswählen. (Start/Resume nur am Laptop)";
+      }
+    });
+
+    socket.on("ref_stop_ack", (data) => {
+      pendingStopId = data.stop_id;
+      stopPending = false;
+      if (pendingStopId) {
+        // haptisch + sheet
+        if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+        toast("STOP gesendet ✓");
+        showSheet(true);
+      }
+    });
+
+    document.getElementById("btnStop").addEventListener("click", () => {
+      if(stopPending) return;
+      stopPending = true;
+      socket.emit("ref_stop");
+      toast("Sende STOP…");
+    });
+
+    for (const b of document.querySelectorAll(".reasonBtn")) {
+      b.addEventListener("click", () => {
+        const r = b.getAttribute("data-r");
+        if (!pendingStopId) return;
+        socket.emit("ref_set_reason", { stop_id: pendingStopId, reason: r });
+        toast("Grund gesetzt: " + r);
+        showSheet(false);
+        pendingStopId = null;
+      });
+    }
+  </script>
+</body>
+</html>
