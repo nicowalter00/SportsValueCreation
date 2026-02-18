@@ -120,6 +120,54 @@
       font-size: 12px;
       line-height: 1.35;
     }
+    .micPanel{
+      border: 1px solid var(--stroke);
+      border-radius: 14px;
+      background: rgba(255,255,255,.04);
+      padding: 10px;
+      display:flex;
+      flex-direction:column;
+      gap: 8px;
+    }
+    .micRow{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .micBtn{
+      border: 1px solid var(--stroke);
+      background: rgba(255,255,255,.06);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: transform .06s ease, background .2s ease, border-color .2s ease;
+    }
+    .micBtn:active{ transform: translateY(1px); }
+    .micBtn.on{
+      border-color: rgba(32,201,151,.45);
+      background: rgba(32,201,151,.16);
+    }
+    .rangeRow{
+      display:flex;
+      align-items:center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .rangeRow input[type="range"]{
+      flex:1;
+      accent-color: #20c997;
+    }
+    .smallNote{
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.35;
+    }
 
     /* Bottom Sheet Reasons */
     .sheetOverlay{
@@ -206,6 +254,18 @@
     <h2>REFEREE</h2>
     <div class="pill"><span class="dot" id="dotConn"></span><span id="txtConn">Verbinden…</span></div>
   </div>
+  <div class="micPanel">
+    <div class="micRow">
+      <div class="pill"><span class="dot" id="dotMic"></span><span id="txtMic">Mic: OFF</span></div>
+      <button id="btnWhistleToggle" class="micBtn">🎙️ Whistle Auto-Stop: OFF</button>
+    </div>
+    <div class="rangeRow">
+      <label for="whistleSensitivity">Sensitivity</label>
+      <input id="whistleSensitivity" type="range" min="0" max="100" value="60" />
+      <span id="txtSensitivity">60</span>
+    </div>
+    <div class="smallNote">Mic auto-stop needs HTTPS or localhost in most browsers.</div>
+  </div>
 
   <div class="clockCard">
     <div class="clock" id="clock">20:00</div>
@@ -241,15 +301,58 @@
     let localT0 = performance.now();
     let pendingStopId = null;
     let stopPending = false;
+    let cooldownUntil = 0;
+
+    const WHISTLE_COOLDOWN_MS = 2000;
+    const WHISTLE_BAND_LOW_HZ = 2500;
+    const WHISTLE_BAND_HIGH_HZ = 4500;
+    const WHISTLE_ICON = "\uD83C\uDFA4";
+
+    let micState = "OFF";
+    let whistleEnabled = false;
+    let micStarting = false;
+    let micStream = null;
+    let micSource = null;
+    let audioCtx = null;
+    let analyser = null;
+    let freqData = null;
+    let whistleRaf = 0;
+    let whistleConsecutive = 0;
+    let whistleBinLow = 0;
+    let whistleBinHigh = 0;
 
     const overlay = document.getElementById("sheetOverlay");
     const toastEl = document.getElementById("toast");
+    const btnStop = document.getElementById("btnStop");
+    const btnWhistleToggle = document.getElementById("btnWhistleToggle");
+    const sensitivityEl = document.getElementById("whistleSensitivity");
+    const txtSensitivity = document.getElementById("txtSensitivity");
 
     function toast(msg){
       toastEl.textContent = msg;
       toastEl.style.display = "block";
       clearTimeout(toastEl._t);
       toastEl._t = setTimeout(()=> toastEl.style.display="none", 1400);
+    }
+
+    function updateMicUi(){
+      const dot = document.getElementById("dotMic");
+      const txt = document.getElementById("txtMic");
+      dot.className = "dot" + (micState === "ON" ? " good" : (micState === "ERROR" ? " bad" : ""));
+      txt.textContent = "Mic: " + micState;
+      const isOn = whistleEnabled && micState === "ON";
+      btnWhistleToggle.classList.toggle("on", isOn);
+      btnWhistleToggle.textContent = isOn
+        ? `${WHISTLE_ICON} Whistle Auto-Stop: ON`
+        : `${WHISTLE_ICON} Whistle Auto-Stop: OFF`;
+    }
+
+    function getSensitivity(){
+      return Math.max(0, Math.min(100, Number(sensitivityEl.value) || 0));
+    }
+
+    function syncSensitivityLabel(){
+      txtSensitivity.textContent = String(getSensitivity());
     }
 
     function fmt(ms) {
@@ -278,10 +381,152 @@
       if(ok){ dot.className = "dot good"; txt.textContent = "Online"; }
       else { dot.className = "dot bad"; txt.textContent = "Offline"; }
     }
+
+    function showSheet(v){
+      overlay.style.display = v ? "flex" : "none";
+    }
+
+    function attemptStop(source){
+      const now = Date.now();
+      if (!running || stopPending || pendingStopId || now <= cooldownUntil) return false;
+      stopPending = true;
+      if (source === "whistle") cooldownUntil = now + WHISTLE_COOLDOWN_MS;
+      socket.emit("ref_stop", { source });
+      toast(source === "whistle" ? "Whistle STOP gesendet..." : "Sende STOP...");
+      return true;
+    }
+
+    function runWhistleDetection(){
+      if (!whistleEnabled || !analyser || !freqData) return;
+
+      analyser.getByteFrequencyData(freqData);
+      let bandSum = 0;
+      let totalSum = 0;
+      const len = freqData.length;
+      for (let i = 0; i < len; i++) {
+        const v = freqData[i];
+        totalSum += v;
+        if (i >= whistleBinLow && i <= whistleBinHigh) bandSum += v;
+      }
+
+      const bandCount = Math.max(1, whistleBinHigh - whistleBinLow + 1);
+      const bandAvg = bandSum / bandCount;
+      const backgroundCount = Math.max(1, len - bandCount);
+      const backgroundAvg = Math.max(1, (totalSum - bandSum) / backgroundCount);
+      const ratio = bandAvg / backgroundAvg;
+
+      const sensitivity = getSensitivity();
+      const thresholdAbs = 65 - (sensitivity * 0.4);
+      const ratioThreshold = 2.6 - (sensitivity * 0.014);
+      const now = Date.now();
+      const hit = bandAvg > thresholdAbs && ratio > ratioThreshold;
+
+      if (hit && now > cooldownUntil && running && !stopPending && !pendingStopId) {
+        whistleConsecutive += 1;
+      } else {
+        whistleConsecutive = 0;
+      }
+
+      if (whistleConsecutive >= 3) {
+        whistleConsecutive = 0;
+        attemptStop("whistle");
+      }
+
+      whistleRaf = requestAnimationFrame(runWhistleDetection);
+    }
+
+    async function stopWhistleDetection(){
+      whistleEnabled = false;
+      micStarting = false;
+      whistleConsecutive = 0;
+      if (whistleRaf) {
+        cancelAnimationFrame(whistleRaf);
+        whistleRaf = 0;
+      }
+      if (micSource) {
+        try { micSource.disconnect(); } catch (_) {}
+        micSource = null;
+      }
+      if (micStream) {
+        for (const t of micStream.getTracks()) t.stop();
+        micStream = null;
+      }
+      if (audioCtx) {
+        try { await audioCtx.close(); } catch (_) {}
+        audioCtx = null;
+      }
+      analyser = null;
+      freqData = null;
+      micState = "OFF";
+      updateMicUi();
+    }
+
+    async function startWhistleDetection(){
+      if (whistleEnabled || micStarting) return;
+      const isLocalhost = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+      if (!window.isSecureContext && !isLocalhost) {
+        micState = "ERROR";
+        updateMicUi();
+        toast("Mic blocked (HTTPS or localhost required)");
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        micState = "ERROR";
+        updateMicUi();
+        toast("Mic blocked");
+        return;
+      }
+
+      micStarting = true;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false }
+        });
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) {
+          stream.getTracks().forEach((t) => t.stop());
+          micState = "ERROR";
+          updateMicUi();
+          toast("WebAudio not supported");
+          return;
+        }
+
+        const ctx = new AudioCtx();
+        try { await ctx.resume(); } catch (_) {}
+
+        const source = ctx.createMediaStreamSource(stream);
+        const node = ctx.createAnalyser();
+        node.fftSize = 4096;
+        node.smoothingTimeConstant = 0.2;
+        source.connect(node);
+
+        micStream = stream;
+        micSource = source;
+        audioCtx = ctx;
+        analyser = node;
+        freqData = new Uint8Array(node.frequencyBinCount);
+
+        const binHz = ctx.sampleRate / node.fftSize;
+        whistleBinLow = Math.max(0, Math.floor(WHISTLE_BAND_LOW_HZ / binHz));
+        whistleBinHigh = Math.min(node.frequencyBinCount - 1, Math.ceil(WHISTLE_BAND_HIGH_HZ / binHz));
+
+        whistleEnabled = true;
+        whistleConsecutive = 0;
+        micState = "ON";
+        updateMicUi();
+        runWhistleDetection();
+      } catch (_) {
+        micState = "ERROR";
+        updateMicUi();
+        toast("Mic blocked");
+      } finally {
+        micStarting = false;
+      }
+    }
+
     socket.on("connect", ()=>setConn(true));
     socket.on("disconnect", ()=>setConn(false));
 
-    function showSheet(v){ overlay.style.display = v ? "flex" : "none"; }
     document.getElementById("btnClose").addEventListener("click", ()=> showSheet(false));
     overlay.addEventListener("click", (e)=>{ if(e.target === overlay) showSheet(false); });
 
@@ -292,43 +537,45 @@
 
       const status = document.getElementById("status");
       status.textContent = running ? "RUNNING" : "STOPPED";
+      btnStop.disabled = (!running) || (st.remaining_ms <= 0) || stopPending;
 
-      // STOP nur erlaubt wenn running & Zeit > 0 & nicht gerade request pending
-      document.getElementById("btnStop").disabled = (!running) || (st.remaining_ms <= 0) || stopPending;
-
-      // Wenn wieder RUNNING, sheet schließen
       if (running) {
         pendingStopId = null;
         stopPending = false;
         showSheet(false);
       }
 
-      // Wenn STOPPED und kein pendingStopId => Hinweis
       const note = document.getElementById("note");
       if(!running && st.remaining_ms > 0){
-        note.textContent = pendingStopId ? "Bitte Grund wählen." : "Zeit ist gestoppt. Warten bis Timekeeper wieder startet.";
+        note.textContent = pendingStopId
+          ? "Bitte Grund wählen."
+          : "Zeit ist gestoppt. Warten bis Timekeeper wieder startet.";
       } else {
         note.textContent = "Tippe STOP, dann Grund auswählen. (Start/Resume nur am Laptop)";
       }
     });
 
     socket.on("ref_stop_ack", (data) => {
-      pendingStopId = data.stop_id;
+      pendingStopId = data && data.stop_id ? data.stop_id : null;
       stopPending = false;
+      btnStop.disabled = (!running) || (baseRemaining <= 0) || stopPending;
       if (pendingStopId) {
-        // haptisch + sheet
         if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
         toast("STOP gesendet ✓");
         showSheet(true);
       }
     });
 
-    document.getElementById("btnStop").addEventListener("click", () => {
-      if(stopPending) return;
-      stopPending = true;
-      socket.emit("ref_stop");
-      toast("Sende STOP…");
+    btnStop.addEventListener("click", () => attemptStop("tap"));
+    btnWhistleToggle.addEventListener("click", async () => {
+      if (whistleEnabled) await stopWhistleDetection();
+      else await startWhistleDetection();
     });
+
+    sensitivityEl.addEventListener("input", syncSensitivityLabel);
+    window.addEventListener("beforeunload", () => { void stopWhistleDetection(); });
+    syncSensitivityLabel();
+    updateMicUi();
 
     for (const b of document.querySelectorAll(".reasonBtn")) {
       b.addEventListener("click", () => {

@@ -1,4 +1,5 @@
 import time
+import os
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional
 from flask import Flask, render_template, request, abort
@@ -33,6 +34,9 @@ def get_lan_ip() -> str:
 REF_TOKEN = "ref123"     # Link fürs Handy: /ref/ref123
 TK_PIN    = "0000"       # Link fürs Laptop: /tk?pin=0000
 DEFAULT_PERIOD_SECONDS = 20 * 60  # 20:00
+USE_HTTPS = os.getenv("USE_HTTPS", "0").strip().lower() in {"1", "true", "yes", "on"}
+SSL_CERT_FILE = os.getenv("SSL_CERT_FILE", "").strip()
+SSL_KEY_FILE = os.getenv("SSL_KEY_FILE", "").strip()
 
 # Broadcast-Frequenz (klein genug für 2 Clients)
 BROADCAST_INTERVAL_SEC = 0.25
@@ -52,7 +56,7 @@ class StopEntry:
     id: int
     remaining_ms_at_stop: int
     reason: str = ""      # wird nach STOP vom Ref gesetzt
-    by: str = "REF"       # nur REF in deinem Setup
+    by: str = "REF"       # source label, e.g. REF_TAP / REF_WHISTLE
     server_ts: float = field(default_factory=time.time)
 
 @dataclass
@@ -102,9 +106,10 @@ class GameState:
         self.running = True
         self.start_monotonic = time.monotonic()
 
-    def stop(self) -> Optional[int]:
+    def stop(self, by: str = "REF") -> Optional[int]:
         if not self.running:
             return None
+        by = (by or "REF").strip() or "REF"
         rem = self._now_remaining_ms()
         self.running = False
         self.start_monotonic = None
@@ -112,7 +117,7 @@ class GameState:
 
         stop_id = self.next_stop_id
         self.next_stop_id += 1
-        self.stops.append(StopEntry(id=stop_id, remaining_ms_at_stop=rem, reason="", by="REF"))
+        self.stops.append(StopEntry(id=stop_id, remaining_ms_at_stop=rem, reason="", by=by))
         return stop_id
 
     def reset(self) -> None:
@@ -188,10 +193,12 @@ def index():
     else:
         port = "5000"
 
-    base_lan = f"http://{ip}:{port}"
+    scheme = "https" if USE_HTTPS else "http"
+    base_lan = f"{scheme}://{ip}:{port}"
 
     return {
         "ok": True,
+        "use_https": USE_HTTPS,
         "timekeeper_url": f"/tk?pin={TK_PIN}",
         "ref_url": f"/ref/{REF_TOKEN}",
         # ✅ neu: absolute LAN-Links für Handy
@@ -221,8 +228,12 @@ def tk_set_duration(data):
     emit("state_update", state.snapshot(), broadcast=True)
 
 @socketio.on("ref_stop")
-def ref_stop():
-    stop_id = state.stop()
+def ref_stop(data=None):
+    source = ""
+    if isinstance(data, dict):
+        source = str(data.get("source", "")).strip().lower()
+    by = "REF_WHISTLE" if source == "whistle" else "REF_TAP"
+    stop_id = state.stop(by=by)
     emit("state_update", state.snapshot(), broadcast=True)
     # an den Ref zurück: welche Stop-ID ist offen für Grund?
     emit("ref_stop_ack", {"stop_id": stop_id})
@@ -240,10 +251,14 @@ def ref_set_reason(data):
 if __name__ == "__main__":
     ip = get_lan_ip()
     port = 5000
+    scheme = "https" if USE_HTTPS else "http"
+    ssl_context = None
+    if USE_HTTPS:
+        ssl_context = (SSL_CERT_FILE, SSL_KEY_FILE) if (SSL_CERT_FILE and SSL_KEY_FILE) else "adhoc"
 
-    tk_url_lan = f"http://{ip}:{port}/tk?pin={TK_PIN}"
-    ref_url_lan = f"http://{ip}:{port}/ref/{REF_TOKEN}"
-    tk_url_local = f"http://127.0.0.1:{port}/tk?pin={TK_PIN}"
+    tk_url_lan = f"{scheme}://{ip}:{port}/tk?pin={TK_PIN}"
+    ref_url_lan = f"{scheme}://{ip}:{port}/ref/{REF_TOKEN}"
+    tk_url_local = f"{scheme}://127.0.0.1:{port}/tk?pin={TK_PIN}"
 
         # ========= QR Code im Terminal (für Handy) =========
     print("📱 Referee-Link als QR-Code (einfach scannen):\n")
@@ -262,6 +277,8 @@ if __name__ == "__main__":
     print(f"   Timekeeper (Laptop, lokal): {tk_url_local}")
     print(f"   Timekeeper (Laptop, LAN):   {tk_url_lan}")
     print(f"   Referee (Handy, LAN):       {ref_url_lan}\n")
+    if not USE_HTTPS:
+        print("   Hinweis: Mic/Whistle Auto-Stop funktioniert in Browsern meist nur mit HTTPS oder localhost.\n")
     print("👉 Tipp: In vielen Terminals kannst du die Links direkt anklicken.\n")
 
     # Optional: öffnet automatisch die Laptop-UI im Browser (nur einmal)
@@ -271,5 +288,8 @@ if __name__ == "__main__":
         pass
 
     # Wichtig: reloader aus, sonst wird (bei debug) ggf. doppelt gestartet/ geöffnet
-    socketio.run(app, host="0.0.0.0", port=port, debug=True, use_reloader=False)
+    run_kwargs = {"host": "0.0.0.0", "port": port, "debug": True, "use_reloader": False}
+    if ssl_context is not None:
+        run_kwargs["ssl_context"] = ssl_context
+    socketio.run(app, **run_kwargs)
 

@@ -483,6 +483,13 @@
       return { cls:"", label: reason || "—" };
     }
 
+    function formatBy(by){
+      if(by === "REF_TAP") return "REF (Button)";
+      if(by === "REF_WHISTLE") return "REF (Whistle)";
+      if(by === "REF") return "REF";
+      return by || "—";
+    }
+
     function renderClock() {
       let shown = baseRemaining;
       if (running) {
@@ -516,7 +523,7 @@
           <td>${s.id}</td>
           <td>${fmt(s.remaining_ms_at_stop)}</td>
           <td><span class="badge ${b.cls}">${b.label || "—"}</span></td>
-          <td class="right">${s.by || "—"}</td>
+          <td class="right">${formatBy(s.by)}</td>
         `;
         tbody.appendChild(tr);
       }
