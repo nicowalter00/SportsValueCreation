@@ -264,7 +264,7 @@
       <input id="whistleSensitivity" type="range" min="0" max="100" value="60" />
       <span id="txtSensitivity">60</span>
     </div>
-    <div class="smallNote">Mic auto-stop needs HTTPS or localhost in most browsers. Hard EQ bandpass 2-4 kHz is active.</div>
+    <div class="smallNote">Mic auto-stop needs HTTPS or localhost in most browsers. Hard EQ bandpass 1-4 kHz is active.</div>
   </div>
 
   <div class="clockCard">
@@ -304,7 +304,7 @@
     let cooldownUntil = 0;
 
     const WHISTLE_COOLDOWN_MS = 2000;
-    const WHISTLE_BAND_LOW_HZ = 2000;
+    const WHISTLE_BAND_LOW_HZ = 1000;
     const WHISTLE_BAND_HIGH_HZ = 4000;
     const WHISTLE_ICON = "\uD83C\uDFA4";
 
