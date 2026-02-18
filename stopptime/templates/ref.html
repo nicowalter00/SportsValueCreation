@@ -264,7 +264,7 @@
       <input id="whistleSensitivity" type="range" min="0" max="100" value="60" />
       <span id="txtSensitivity">60</span>
     </div>
-    <div class="smallNote">Mic auto-stop needs HTTPS or localhost in most browsers.</div>
+    <div class="smallNote">Mic auto-stop needs HTTPS or localhost in most browsers. Hard EQ bandpass 2-4 kHz is active.</div>
   </div>
 
   <div class="clockCard">
@@ -304,8 +304,8 @@
     let cooldownUntil = 0;
 
     const WHISTLE_COOLDOWN_MS = 2000;
-    const WHISTLE_BAND_LOW_HZ = 2500;
-    const WHISTLE_BAND_HIGH_HZ = 4500;
+    const WHISTLE_BAND_LOW_HZ = 2000;
+    const WHISTLE_BAND_HIGH_HZ = 4000;
     const WHISTLE_ICON = "\uD83C\uDFA4";
 
     let micState = "OFF";
@@ -314,8 +314,14 @@
     let micStream = null;
     let micSource = null;
     let audioCtx = null;
-    let analyser = null;
-    let freqData = null;
+    let fullAnalyser = null;
+    let fullFreqData = null;
+    let bandAnalyser = null;
+    let bandFreqData = null;
+    let hp1 = null;
+    let hp2 = null;
+    let lp1 = null;
+    let lp2 = null;
     let whistleRaf = 0;
     let whistleConsecutive = 0;
     let whistleBinLow = 0;
@@ -397,29 +403,43 @@
     }
 
     function runWhistleDetection(){
-      if (!whistleEnabled || !analyser || !freqData) return;
+      if (!whistleEnabled || !fullAnalyser || !fullFreqData || !bandAnalyser || !bandFreqData) return;
 
-      analyser.getByteFrequencyData(freqData);
-      let bandSum = 0;
-      let totalSum = 0;
-      const len = freqData.length;
-      for (let i = 0; i < len; i++) {
-        const v = freqData[i];
-        totalSum += v;
-        if (i >= whistleBinLow && i <= whistleBinHigh) bandSum += v;
+      fullAnalyser.getByteFrequencyData(fullFreqData);
+      bandAnalyser.getByteFrequencyData(bandFreqData);
+
+      let filteredSum = 0;
+      for (let i = 0; i < bandFreqData.length; i++) filteredSum += bandFreqData[i];
+      const filteredAvg = filteredSum / Math.max(1, bandFreqData.length);
+
+      let fullBandSum = 0;
+      let fullOutSum = 0;
+      let fullBandCount = 0;
+      let fullOutCount = 0;
+      for (let i = 0; i < fullFreqData.length; i++) {
+        const v = fullFreqData[i];
+        if (i >= whistleBinLow && i <= whistleBinHigh) {
+          fullBandSum += v;
+          fullBandCount += 1;
+        } else {
+          fullOutSum += v;
+          fullOutCount += 1;
+        }
       }
 
-      const bandCount = Math.max(1, whistleBinHigh - whistleBinLow + 1);
-      const bandAvg = bandSum / bandCount;
-      const backgroundCount = Math.max(1, len - bandCount);
-      const backgroundAvg = Math.max(1, (totalSum - bandSum) / backgroundCount);
-      const ratio = bandAvg / backgroundAvg;
+      const fullBandAvg = fullBandSum / Math.max(1, fullBandCount);
+      const fullOutAvg = fullOutSum / Math.max(1, fullOutCount);
+      const inOutRatio = fullBandAvg / (fullOutAvg + 1);
+      const eqGuardRatio = filteredAvg / (fullOutAvg + 1);
 
       const sensitivity = getSensitivity();
-      const thresholdAbs = 65 - (sensitivity * 0.4);
-      const ratioThreshold = 2.6 - (sensitivity * 0.014);
+      const thresholdAbs = 38 - (sensitivity * 0.20);
+      const ratioThreshold = 2.2 - (sensitivity * 0.010);
+      const eqGuardThreshold = 2.8 - (sensitivity * 0.015);
       const now = Date.now();
-      const hit = bandAvg > thresholdAbs && ratio > ratioThreshold;
+      const hit = filteredAvg > thresholdAbs
+        && inOutRatio > ratioThreshold
+        && eqGuardRatio > eqGuardThreshold;
 
       if (hit && now > cooldownUntil && running && !stopPending && !pendingStopId) {
         whistleConsecutive += 1;
@@ -447,6 +467,15 @@
         try { micSource.disconnect(); } catch (_) {}
         micSource = null;
       }
+      for (const n of [hp1, hp2, lp1, lp2]) {
+        if (n) {
+          try { n.disconnect(); } catch (_) {}
+        }
+      }
+      hp1 = null;
+      hp2 = null;
+      lp1 = null;
+      lp2 = null;
       if (micStream) {
         for (const t of micStream.getTracks()) t.stop();
         micStream = null;
@@ -455,8 +484,10 @@
         try { await audioCtx.close(); } catch (_) {}
         audioCtx = null;
       }
-      analyser = null;
-      freqData = null;
+      fullAnalyser = null;
+      fullFreqData = null;
+      bandAnalyser = null;
+      bandFreqData = null;
       micState = "OFF";
       updateMicUi();
     }
@@ -495,20 +526,48 @@
         try { await ctx.resume(); } catch (_) {}
 
         const source = ctx.createMediaStreamSource(stream);
-        const node = ctx.createAnalyser();
-        node.fftSize = 4096;
-        node.smoothingTimeConstant = 0.2;
-        source.connect(node);
+
+        const rawNode = ctx.createAnalyser();
+        rawNode.fftSize = 4096;
+        rawNode.smoothingTimeConstant = 0.2;
+        source.connect(rawNode);
+
+        const mkFilter = (type, freq, q = 0.707) => {
+          const f = ctx.createBiquadFilter();
+          f.type = type;
+          f.frequency.value = freq;
+          f.Q.value = q;
+          return f;
+        };
+        const hpA = mkFilter("highpass", WHISTLE_BAND_LOW_HZ);
+        const hpB = mkFilter("highpass", WHISTLE_BAND_LOW_HZ);
+        const lpA = mkFilter("lowpass", WHISTLE_BAND_HIGH_HZ);
+        const lpB = mkFilter("lowpass", WHISTLE_BAND_HIGH_HZ);
+        const eqNode = ctx.createAnalyser();
+        eqNode.fftSize = 4096;
+        eqNode.smoothingTimeConstant = 0.2;
+
+        source.connect(hpA);
+        hpA.connect(hpB);
+        hpB.connect(lpA);
+        lpA.connect(lpB);
+        lpB.connect(eqNode);
 
         micStream = stream;
         micSource = source;
         audioCtx = ctx;
-        analyser = node;
-        freqData = new Uint8Array(node.frequencyBinCount);
+        fullAnalyser = rawNode;
+        fullFreqData = new Uint8Array(rawNode.frequencyBinCount);
+        bandAnalyser = eqNode;
+        bandFreqData = new Uint8Array(eqNode.frequencyBinCount);
+        hp1 = hpA;
+        hp2 = hpB;
+        lp1 = lpA;
+        lp2 = lpB;
 
-        const binHz = ctx.sampleRate / node.fftSize;
+        const binHz = ctx.sampleRate / rawNode.fftSize;
         whistleBinLow = Math.max(0, Math.floor(WHISTLE_BAND_LOW_HZ / binHz));
-        whistleBinHigh = Math.min(node.frequencyBinCount - 1, Math.ceil(WHISTLE_BAND_HIGH_HZ / binHz));
+        whistleBinHigh = Math.min(rawNode.frequencyBinCount - 1, Math.ceil(WHISTLE_BAND_HIGH_HZ / binHz));
 
         whistleEnabled = true;
         whistleConsecutive = 0;
